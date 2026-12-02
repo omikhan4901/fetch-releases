@@ -1,0 +1,42 @@
+name: Publish
+
+# The private build pushes a branch named incoming/v<version> holding the installer, its signature,
+# latest.json and notes.md. This turns that branch into a release, then deletes the branch.
+on:
+  push:
+    branches: ['incoming/**']
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ver="$(jq -r .version incoming/latest.json)"
+          if [ "incoming/v${ver}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Branch ${GITHUB_REF_NAME} does not match latest.json version ${ver}"
+            exit 1
+          fi
+          exe="incoming/Fetch_${ver}_x64-setup.exe"
+          test -f "$exe" && test -f "$exe.sig"
+          if gh release view "v${ver}" >/dev/null 2>&1; then
+            echo "v${ver} is already published"
+          else
+            gh release create "v${ver}" "$exe" "$exe.sig" incoming/latest.json \
+              --target main --title "Fetch ${ver}" --notes-file incoming/notes.md --latest
+          fi
+
+      - name: Delete the incoming branch
+        run: git push origin --delete "${GITHUB_REF_NAME}"
